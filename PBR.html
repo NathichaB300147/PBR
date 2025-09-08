@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Assignment #3 - Snow Globe PBR</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/dat.gui@0.7.7/build/dat.gui.min.js"></script>
+</head>
+
+<body>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+
+        // Scene setup
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2; // default exposure
+        document.body.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+
+        // Camera and controls
+        const camera = new THREE.PerspectiveCamera(100, window.innerWidth / window.innerHeight, 0.1, 200);
+        camera.position.set(0, 1.5, 3);
+        camera.lookAt(0, 0.7, 0);
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Load HDRI environment
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileEquirectangularShader();
+        new EXRLoader()
+            .setDataType(THREE.FloatType)
+            .load(
+                'https://raw.githubusercontent.com/NathichaB300147/unicorn/main/belfast_farmhouse_1k.exr',
+                function (texture) {
+                    const envMap = pmremGenerator.fromEquirectangular(texture).texture;
+                    scene.environment = envMap;
+                    texture.mapping = THREE.EquirectangularReflectionMapping;
+                    scene.background = texture;
+                    console.log('EXR background + environment loaded!');
+                },
+                undefined,
+                function (error) { console.error('Error loading EXR:', error); }
+            );
+
+        // Floor
+        const floorGeometry = new THREE.PlaneGeometry(85, 85);
+        const texFloor = new THREE.TextureLoader().load(
+            'https://raw.githubusercontent.com/NathichaB300147/unicorn/main/sparse_grass_diff_1k.jpg', 
+            t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+        );
+        const floorMaterial = new THREE.MeshStandardMaterial({ map: texFloor, side: THREE.DoubleSide });
+        const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(5, 25, 5);
+        directionalLight.castShadow = true;
+        directionalLight.shadow.mapSize.width = 2048;
+        directionalLight.shadow.mapSize.height = 2048;
+        directionalLight.shadow.camera.near = 0.5;
+        directionalLight.shadow.camera.far = 50;
+        directionalLight.shadow.camera.left = -20;
+        directionalLight.shadow.camera.right = 20;
+        directionalLight.shadow.camera.top = 20;
+        directionalLight.shadow.camera.bottom = -20;
+        scene.add(directionalLight);
+
+        const lightHelper = new THREE.DirectionalLightHelper(directionalLight, 5, 0xffee00);
+        scene.add(lightHelper);
+        scene.add(directionalLight.target);
+
+        // GUI
+        const gui = new dat.GUI();
+        const lightSettings = {
+            lightX: directionalLight.position.x,
+            lightY: directionalLight.position.y,
+            lightZ: directionalLight.position.z,
+            lightIntensity: directionalLight.intensity,
+            exposure: renderer.toneMappingExposure
+        };
+
+        const lightFolder = gui.addFolder('Directional Light');
+        lightFolder.add(lightSettings, 'lightX', -30, 30).name('Position X')
+            .onChange(v => { directionalLight.position.x = v; lightHelper.update(); });
+        lightFolder.add(lightSettings, 'lightY', 10, 40).name('Position Y') // ปรับช่วง Y
+            .onChange(v => { directionalLight.position.y = v; lightHelper.update(); });
+        lightFolder.add(lightSettings, 'lightZ', -30, 30).name('Position Z')
+            .onChange(v => { directionalLight.position.z = v; lightHelper.update(); });
+        lightFolder.add(lightSettings, 'lightIntensity', 0, 2).name('Intensity')
+            .onChange(v => directionalLight.intensity = v);
+        lightFolder.open();
+        gui.add(lightSettings, 'exposure', 0, 3).name('Exposure')
+            .onChange(v => renderer.toneMappingExposure = v);
+
+        // Load Models
+        const gltfLoader = new GLTFLoader();
+
+        gltfLoader.load(
+            'https://raw.githubusercontent.com/NathichaB300147/unicorn/main/unicorn_in_a_glass_ball.glb',
+            gltf => {
+                const model = gltf.scene;
+                model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+                model.scale.set(8, 8, 8);
+                model.position.set(-20, 8, 10);
+                scene.add(model);
+            },
+            undefined,
+            error => console.error('Error loading Snow Globe model:', error)
+        );
+
+        gltfLoader.load(
+            'https://nathichab300147.github.io/unicorn/old_spyglass.glb',
+            gltf => {
+                const model = gltf.scene;
+                model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+                model.scale.set(60, 60, 60);
+                model.position.set(7, 2, 15);
+                model.rotation.y = Math.PI / 6;
+                scene.add(model);
+            },
+            undefined,
+            error => console.error('Error loading Spyglass model:', error)
+        );
+
+        gltfLoader.load(
+            'https://raw.githubusercontent.com/NathichaB300147/unicorn/main/music_box_prop.glb',
+            gltf => {
+                const model = gltf.scene;
+                model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+                model.scale.set(0.25, 0.25, 0.25);
+                model.position.set(15, 5.3, -10);
+                model.rotation.y = -Math.PI / 8;
+                scene.add(model);
+            },
+            undefined,
+            error => console.error('Error loading Music Box model:', error)
+        );
+
+        // Animation loop
+        function animate() {
+            controls.update();
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+        animate();
+
+        // Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+
+</html>
